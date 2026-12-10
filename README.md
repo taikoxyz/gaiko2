@@ -41,6 +41,10 @@ The retained local unit and protocol replay regression uses:
 - [testdata/shasta_request_taiko_mainnet_proposal_2222_l2_5412225_5412416.json](testdata/shasta_request_taiko_mainnet_proposal_2222_l2_5412225_5412416.json)
 - [internal/prover/replay_fixture_test.go](internal/prover/replay_fixture_test.go)
 
+Shared taiko-mono derivation vectors run when `GAIKO2_DERIVATION_VECTORS_DIR`
+is set; CI always sets it. See
+[testdata/README.md](testdata/README.md#shared-derivation-vectors).
+
 For optional native replay of shared external offline proposal fixtures, see
 [testdata/README.md](testdata/README.md#external-offline-proposal-regressions).
 

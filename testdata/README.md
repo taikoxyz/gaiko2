@@ -66,3 +66,43 @@ native key. This is execution plus mock signing, not a TEE proof: it loads no TE
 keys, contacts no RPC, and submits no proofs. Compare the semantic public
 commitment, not proof bytes or performance measurements. Online regression may
 follow current software and chain data separately from these frozen inputs.
+
+## Shared derivation vectors
+
+[taiko-mono](https://github.com/taikoxyz/taiko-mono/tree/main/testdata/derivation_vectors)
+owns the derivation corpus that its Go driver, Rust driver and Lean model also consume.
+[`derivation-vectors.ref`](../derivation-vectors.ref) pins the taiko-mono commit used by CI.
+
+| File                        | Cases | Checks                                                          |
+| --------------------------- | ----: | --------------------------------------------------------------- |
+| `manifest_cases.json`       |   136 | Payload framing and transaction grammar                         |
+| `boundary_cases.json`       |   151 | Independently authored Unzen boundaries                         |
+| `expected.json`             |   214 | Lean-generated outputs for the 151 inputs and 63 combinations   |
+| `fork_selection_cases.json` |    12 | 192- or 768-block cap selected by the proposal's L1 time        |
+
+The boundary adapter in `internal/prover/boundary_vectors_test.go` sends each case through
+the GuestInput JSON boundary, blob hash binding, source extraction, source preparation
+(forced cardinality, inheritance and validation), parent advancement, header gas and
+extraData, and candidate assembly. Inbox-shaped proposals must also pass the
+proposal-level anchor check. It compares extracted manifests, per-source block counts,
+derived blocks, header plans and the next parent. Signed anchors, witness execution and
+the CheckpointStore linkage are not compared.
+
+Header candidates are the manifest transactions given to candidate assembly. Assembly
+also drops transactions whose sender does not recover, which the corpus leaves to the
+execution engine, so the adapter checks the exact ordered list of eligible fixture transactions for the chain.
+
+Mutation controls require each corrupted expected field to fail at that field. A block cap
+fixed at 192 or 768 must fail exactly the fork-selection cases on the other side of Unzen.
+
+Run from the gaiko2 root with a sibling taiko-mono clone containing the pinned commit:
+
+```bash
+git -C ../taiko-mono worktree add --detach /tmp/gaiko2-vectors "$(cat derivation-vectors.ref)"
+export GAIKO2_DERIVATION_VECTORS_DIR=/tmp/gaiko2-vectors/testdata/derivation_vectors
+go test -count=1 ./internal/prover -run '^Test(Derivation|ManifestVectors)'
+```
+
+`GAIKO2_DERIVATION_VECTORS_DIR` may also name a taiko-mono checkout's
+`testdata/derivation_vectors`. Without it, these tests skip, except under `CI`, where they
+fail. To move to a newer corpus, update the commit in `derivation-vectors.ref`.

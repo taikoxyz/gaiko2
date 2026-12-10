@@ -34,7 +34,23 @@ jobs:
           fi
       - name: Vet
         run: go vet ./...
+      - name: Read derivation corpus revision
+        id: corpus
+        run: |
+          ref=$(cat derivation-vectors.ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Check out shared derivation vectors
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: taikoxyz/taiko-mono
+          ref: ${{ steps.corpus.outputs.ref }}
+          path: taiko-mono
+          sparse-checkout: testdata/derivation_vectors
+          persist-credentials: false
       - name: Test
+        env:
+          GAIKO2_DERIVATION_VECTORS_DIR: ${{ github.workspace }}/taiko-mono/testdata/derivation_vectors
         run: go test -count=1 ./...
 
   race:

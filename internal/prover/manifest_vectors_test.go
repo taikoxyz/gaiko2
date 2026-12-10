@@ -3,11 +3,7 @@ package prover
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"math/big"
-	"os"
-	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -16,11 +12,6 @@ import (
 	"github.com/ethereum/go-ethereum/rlp"
 )
 
-type manifestVectorCorpus struct {
-	SchemaVersion int              `json:"schema_version"`
-	Cases         []manifestVector `json:"cases"`
-}
-
 type manifestVector struct {
 	Name             string `json:"name"`
 	Family           string `json:"family"`
@@ -28,36 +19,18 @@ type manifestVector struct {
 	Offset           uint64 `json:"offset"`
 	ExpectDefault    bool   `json:"expect_default"`
 	ExpectedManifest string `json:"expected_manifest_rlp_hex"`
+	EngineTxListHex  string `json:"engine_tx_list_hex"`
+	EngineDecodable  *bool  `json:"engine_decodable"`
 }
+
+func (v manifestVector) vectorName() string { return v.Name }
 
 func loadManifestVectors(t *testing.T) []manifestVector {
 	t.Helper()
-
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve manifest vector test path")
-	}
-	raw, err := os.ReadFile(filepath.Join(
-		filepath.Dir(file),
-		"../../testdata/derivation_vectors/manifest_cases.json",
-	))
-	if err != nil {
-		t.Fatalf("read manifest vectors: %v", err)
-	}
-
-	var corpus manifestVectorCorpus
-	if err := json.Unmarshal(raw, &corpus); err != nil {
-		t.Fatalf("decode manifest vectors: %v", err)
-	}
-	if corpus.SchemaVersion != 1 {
-		t.Fatalf("manifest vector schema version %d, want 1", corpus.SchemaVersion)
-	}
-	if len(corpus.Cases) != 136 {
-		t.Fatalf("manifest vector count %d, want 136", len(corpus.Cases))
-	}
+	cases := loadDerivationCorpus[manifestVector](t, "manifest_cases.json", 136)
 
 	familyCounts := make(map[string]int)
-	for _, vector := range corpus.Cases {
+	for _, vector := range cases {
 		familyCounts[vector.Family]++
 	}
 	for family, want := range map[string]int{"f8": 17, "f9": 94, "framing": 25} {
@@ -69,7 +42,7 @@ func loadManifestVectors(t *testing.T) []manifestVector {
 	if len(familyCounts) != 0 {
 		t.Fatalf("unexpected manifest vector families: %v", familyCounts)
 	}
-	return corpus.Cases
+	return cases
 }
 
 func manifestVectorBytes(t *testing.T, value string) []byte {

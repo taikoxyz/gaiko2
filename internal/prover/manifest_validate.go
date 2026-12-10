@@ -128,51 +128,11 @@ func ValidateGuestInputManifestBindingWithContext(ctx context.Context, view *Gue
 		GrandparentHeader: grandparentHeader,
 		AnchorBlockNumber: lastAnchor,
 	}
-	forkTimestamp, maxBlocks, err := shastaDerivationConfig(view.GuestInputChainID, proposal.Timestamp)
+	result, err := deriveManifestSources(ctx, view, proposal, parent)
 	if err != nil {
 		return err
 	}
-
-	derived := make([]shastaManifestBlock, 0, len(view.Witnesses))
-	sourceSpans := make([]manifestAnchorSourceSpan, 0, len(proposal.Sources))
-	for sourceIndex, source := range proposal.Sources {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		dataSource, err := decodeBlobSourceData(view.DataSourcesRaw[sourceIndex])
-		if err != nil {
-			return fmt.Errorf("decode data_sources[%d]: %w", sourceIndex, err)
-		}
-		manifest, err := prepareSourceManifest(
-			dataSource,
-			source,
-			parent,
-			proposal,
-			view.GuestInputChainID,
-			forkTimestamp,
-			maxBlocks,
-		)
-		if err != nil {
-			return fmt.Errorf("prepare source manifest %d: %w", sourceIndex, err)
-		}
-
-		sourceSpans = append(sourceSpans, manifestAnchorSourceSpan{
-			isForcedInclusion: source.IsForcedInclusion,
-			blockCount:        len(manifest.Blocks),
-		})
-		for _, block := range manifest.Blocks {
-			derived = append(derived, block)
-			parent = shastaManifestParentContext{
-				Header: &types.Header{
-					Number:    new(big.Int).SetUint64(parent.Header.Number.Uint64() + 1),
-					Time:      block.Timestamp,
-					GasLimit:  block.GasLimit + shastaAnchorGasLimit,
-					MixDigest: shastaManifestMixHash(parent.Header.MixDigest, parent.Header.Number.Uint64()+1),
-				},
-				AnchorBlockNumber: block.AnchorBlockNumber,
-			}
-		}
-	}
+	derived, sourceSpans := result.blocks, result.spans
 
 	if len(derived) != len(view.Witnesses) {
 		return fmt.Errorf(
@@ -220,6 +180,58 @@ func ValidateGuestInputManifestBindingWithContext(ctx context.Context, view *Gue
 		return err
 	}
 	return nil
+}
+
+type derivedManifestSources struct {
+	blocks     []shastaManifestBlock
+	spans      []manifestAnchorSourceSpan
+	nextParent shastaManifestParentContext
+}
+
+func deriveManifestSources(
+	ctx context.Context,
+	view *GuestInputView,
+	proposal shastaProposalView,
+	parent shastaManifestParentContext,
+) (*derivedManifestSources, error) {
+	forkTimestamp, maxBlocks, err := shastaDerivationConfig(view.GuestInputChainID, proposal.Timestamp)
+	if err != nil {
+		return nil, err
+	}
+
+	derived := make([]shastaManifestBlock, 0, len(view.Witnesses))
+	sourceSpans := make([]manifestAnchorSourceSpan, 0, len(proposal.Sources))
+	for sourceIndex, source := range proposal.Sources {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		dataSource, err := decodeBlobSourceData(view.DataSourcesRaw[sourceIndex])
+		if err != nil {
+			return nil, fmt.Errorf("decode data_sources[%d]: %w", sourceIndex, err)
+		}
+		manifest, err := prepareSourceManifest(
+			dataSource,
+			source,
+			parent,
+			proposal,
+			view.GuestInputChainID,
+			forkTimestamp,
+			maxBlocks,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("prepare source manifest %d: %w", sourceIndex, err)
+		}
+
+		sourceSpans = append(sourceSpans, manifestAnchorSourceSpan{
+			isForcedInclusion: source.IsForcedInclusion,
+			blockCount:        len(manifest.Blocks),
+		})
+		for _, block := range manifest.Blocks {
+			derived = append(derived, block)
+			parent = nextManifestParent(parent, block)
+		}
+	}
+	return &derivedManifestSources{blocks: derived, spans: sourceSpans, nextParent: parent}, nil
 }
 
 func decodeProposalAncestorHeaderContext(raws []json.RawMessage) (*types.Header, *CompactAncestor, error) {
@@ -309,21 +321,9 @@ func prepareSourceManifest(
 	forkTimestamp uint64,
 	maxBlocks int,
 ) (shastaSourceManifest, error) {
-	var (
-		manifest shastaSourceManifest
-		err      error
-	)
-	if len(source.BlobSlice.BlobHashes) == 0 || source.BlobSlice.Offset > shastaMaxManifestOffset {
-		manifest = defaultSourceManifest()
-	} else {
-		manifest, err = decodeBlobBackedSourceManifest(dataSource, source.BlobSlice.Offset, maxBlocks)
-		if err != nil {
-			return shastaSourceManifest{}, err
-		}
-	}
-
-	if source.IsForcedInclusion && len(manifest.Blocks) != 1 {
-		manifest = defaultSourceManifest()
+	manifest, err := extractSourceManifest(dataSource, source, maxBlocks)
+	if err != nil {
+		return shastaSourceManifest{}, err
 	}
 	if source.IsForcedInclusion || isDefaultSourceManifest(manifest) {
 		applyInheritedManifestMetadata(&manifest, parent, proposal, chainID, forkTimestamp)
@@ -334,6 +334,25 @@ func prepareSourceManifest(
 		applyInheritedManifestMetadata(&manifest, parent, proposal, chainID, forkTimestamp)
 	}
 
+	return manifest, nil
+}
+
+// extractSourceManifest returns a source's manifest before metadata inheritance and validation.
+func extractSourceManifest(
+	dataSource blobSourceDataView,
+	source shastaDerivationSourceView,
+	maxBlocks int,
+) (shastaSourceManifest, error) {
+	if len(source.BlobSlice.BlobHashes) == 0 || source.BlobSlice.Offset > shastaMaxManifestOffset {
+		return defaultSourceManifest(), nil
+	}
+	manifest, err := decodeBlobBackedSourceManifest(dataSource, source.BlobSlice.Offset, maxBlocks)
+	if err != nil {
+		return shastaSourceManifest{}, err
+	}
+	if source.IsForcedInclusion && len(manifest.Blocks) != 1 {
+		return defaultSourceManifest(), nil
+	}
 	return manifest, nil
 }
 
@@ -445,6 +464,25 @@ func applyInheritedManifestMetadata(
 		manifest.Blocks[index].GasLimit = parentGasLimit
 		parentTime = timestamp
 	}
+}
+
+// nextManifestParent returns the parent context of the block derived after block.
+func nextManifestParent(parent shastaManifestParentContext, block shastaManifestBlock) shastaManifestParentContext {
+	number := parent.Header.Number.Uint64() + 1
+	return shastaManifestParentContext{
+		Header: &types.Header{
+			Number:    new(big.Int).SetUint64(number),
+			Time:      block.Timestamp,
+			GasLimit:  manifestHeaderGasLimit(block),
+			MixDigest: shastaManifestMixHash(parent.Header.MixDigest, number),
+		},
+		AnchorBlockNumber: block.AnchorBlockNumber,
+	}
+}
+
+// manifestHeaderGasLimit returns the header gas limit, which reserves the anchor transaction's gas.
+func manifestHeaderGasLimit(block shastaManifestBlock) uint64 {
+	return block.GasLimit + shastaAnchorGasLimit
 }
 
 func manifestTimestampLowerBound(
@@ -748,8 +786,8 @@ func validateManifestBlockBinding(
 	if header.Coinbase != expected.Coinbase {
 		return anchorV4CheckpointView{}, fmt.Errorf("coinbase mismatch: expected %s got %s", expected.Coinbase.Hex(), header.Coinbase.Hex())
 	}
-	if header.GasLimit != expected.GasLimit+shastaAnchorGasLimit {
-		return anchorV4CheckpointView{}, fmt.Errorf("gas limit mismatch: expected %d got %d", expected.GasLimit+shastaAnchorGasLimit, header.GasLimit)
+	if expectedGasLimit := manifestHeaderGasLimit(expected); header.GasLimit != expectedGasLimit {
+		return anchorV4CheckpointView{}, fmt.Errorf("gas limit mismatch: expected %d got %d", expectedGasLimit, header.GasLimit)
 	}
 	expectedExtra := encodeShastaManifestExtraData(proposal.BasefeeSharingPctg, view.Taiko.ProposalID)
 	if !bytes.Equal(header.Extra, expectedExtra) {
