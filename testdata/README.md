@@ -69,28 +69,28 @@ follow current software and chain data separately from these frozen inputs.
 
 ## Shared derivation vectors
 
-[taiko-mono](https://github.com/taikoxyz/taiko-mono/tree/main/testdata/derivation_vectors)
-owns the derivation corpus that its Go driver, Rust driver and Lean model also consume.
 [`derivation-vectors.ref`](../derivation-vectors.ref) pins the taiko-mono commit used by CI.
+Gaiko reads four files from its `testdata/derivation_vectors` directory.
 
 | File                        | Cases | Checks                                                          |
 | --------------------------- | ----: | --------------------------------------------------------------- |
-| `manifest_cases.json`       |   136 | Payload framing and transaction grammar                         |
+| `manifest_cases.json`       |   136 | Manifest extraction, defaulting and decoded RLP                         |
 | `boundary_cases.json`       |   151 | Independently authored Unzen boundaries                         |
 | `expected.json`             |   214 | Lean-generated outputs for the 151 inputs and 63 combinations   |
 | `fork_selection_cases.json` |    12 | 192- or 768-block cap selected by the proposal's L1 time        |
 
 The boundary adapter in `internal/prover/boundary_vectors_test.go` sends each case through
-the GuestInput JSON boundary, blob hash binding, source extraction, source preparation
-(forced cardinality, inheritance and validation), parent advancement, header gas and
+the GuestInput JSON boundary, blob hash binding, source extraction (including forced cardinality),
+metadata inheritance and validation, parent advancement, header gas and
 extraData, and candidate assembly. Inbox-shaped proposals must also pass the
 proposal-level anchor check. It compares extracted manifests, per-source block counts,
 derived blocks, header plans and the next parent. Signed anchors, witness execution and
 the CheckpointStore linkage are not compared.
 
-Header candidates are the manifest transactions given to candidate assembly. Assembly
-also drops transactions whose sender does not recover, which the corpus leaves to the
-execution engine, so the adapter checks the exact ordered list of eligible fixture transactions for the chain.
+The corpus records transaction order before execution and contains signed, non-blob transfers.
+The adapter checks the manifest bytes and requires candidate assembly to retain exactly the
+transfers signed for the fixture chain, in order. Gaiko also filters blob transactions and
+invalid signatures during assembly. These fixtures do not exercise those filters.
 
 Mutation controls require each corrupted expected field to fail at that field. A block cap
 fixed at 192 or 768 must fail exactly the fork-selection cases on the other side of Unzen.

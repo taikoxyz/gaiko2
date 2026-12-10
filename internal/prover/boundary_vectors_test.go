@@ -135,7 +135,6 @@ func boundaryBlobs(t *testing.T, source boundarySource) boundarySourceBlobs {
 		blob[1] = shastaBlobEncodingVersion + 1
 		encoded.blobs = append(encoded.blobs, blob)
 	} else {
-		// Offsets at the first-blob boundary can span multiple decoded blobs.
 		payload := boundaryHex(t, *source.PayloadHex)
 		for len(payload) > 0 || len(encoded.blobs) == 0 {
 			size := min(len(payload), shastaBlobMaxDataSize)
@@ -216,11 +215,6 @@ func boundaryJSON(t *testing.T, value any) json.RawMessage {
 	return encoded
 }
 
-// deriveBoundaryVector runs production extraction, preparation (forced cardinality, inheritance and
-// source validation), parent advancement, header gas/extraData and candidate assembly. The signed
-// anchor is replaced by one distinctive transaction whose position is observed. Header candidates
-// are the pre-execution manifest transactions. Assembly filters the fixture transactions by chain ID.
-// Proposals shaped as the Inbox emits them must also pass the proposal-level anchor check.
 func deriveBoundaryVector(t *testing.T, c boundaryCase) boundaryOutput {
 	t.Helper()
 	view := boundaryGuestInputView(t, c.ChainID, c.Proposal, c.Sources, c.Proposal.Timestamp)
@@ -386,8 +380,6 @@ func runBoundaryVectors(t *testing.T, cases []boundaryCase) {
 	}
 }
 
-// Removing an extraction, cardinality, inheritance or metadata check, or changing parent
-// advancement, candidate order, anchor position, header gas or extraData must fail a vector.
 func TestDerivationBoundaryVectors(t *testing.T) {
 	runBoundaryVectors(t, loadDerivationCorpus[boundaryCase](t, "boundary_cases.json", 151))
 }
