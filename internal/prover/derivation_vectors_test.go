@@ -29,7 +29,12 @@ func loadDerivationCorpus[T namedDerivationVector](t *testing.T, file string, wa
 		}
 		t.Skipf("set %s to run shared derivation vectors; see testdata/README.md", derivationVectorsDirEnv)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, file))
+	return readDerivationCorpus[T](t, filepath.Join(dir, file), wantCases)
+}
+
+func readDerivationCorpus[T namedDerivationVector](t *testing.T, file string, wantCases int) []T {
+	t.Helper()
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatalf("read %s: %v", file, err)
 	}
@@ -49,7 +54,10 @@ func loadDerivationCorpus[T namedDerivationVector](t *testing.T, file string, wa
 	if corpus.SchemaVersion != 1 {
 		t.Fatalf("%s schema version %d, want 1", file, corpus.SchemaVersion)
 	}
-	if len(corpus.Cases) != wantCases {
+	if len(corpus.Cases) == 0 {
+		t.Fatalf("%s has no cases", file)
+	}
+	if wantCases > 0 && len(corpus.Cases) != wantCases {
 		t.Fatalf("%s case count %d, want %d", file, len(corpus.Cases), wantCases)
 	}
 	seen := make(map[string]bool, len(corpus.Cases))
@@ -61,4 +69,13 @@ func loadDerivationCorpus[T namedDerivationVector](t *testing.T, file string, wa
 		seen[name] = true
 	}
 	return corpus.Cases
+}
+
+// TestSeededDerivationVectors replays a corpus emitted by taiko-mono's nightly Lean runner.
+func TestSeededDerivationVectors(t *testing.T) {
+	path := os.Getenv("TAIKO_DERIVATION_FUZZ_CORPUS")
+	if path == "" {
+		t.Skip("set TAIKO_DERIVATION_FUZZ_CORPUS to the emitted expected.json")
+	}
+	runBoundaryVectors(t, readDerivationCorpus[boundaryCase](t, path, 0))
 }
