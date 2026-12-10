@@ -106,3 +106,5 @@ go test -count=1 ./internal/prover -run '^Test(Derivation|ManifestVectors)'
 `GAIKO2_DERIVATION_VECTORS_DIR` may also name a taiko-mono checkout's
 `testdata/derivation_vectors`. Without it, these tests skip, except under `CI`, where they
 fail. To move to a newer corpus, update the commit in `derivation-vectors.ref`.
+
+Replay a nightly artifact with `TAIKO_DERIVATION_FUZZ_CORPUS=/absolute/path/to/expected.json go test -count=1 ./internal/prover -run '^TestSeededDerivationVectors$' -v`.
