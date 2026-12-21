@@ -1,6 +1,10 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/ethereum/go-ethereum/common/hexutil"
+)
 
 const (
 	ShastaRequestSchemaV1          = "raiko2-shasta-request-v1"
@@ -26,11 +30,17 @@ type ShastaPayload struct {
 }
 
 type ShastaGuestInput struct {
-	Witnesses               []json.RawMessage `json:"witnesses"`
-	Taiko                   json.RawMessage   `json:"taiko"`
-	ProposalAncestorHeaders []json.RawMessage `json:"proposal_ancestor_headers"`
-	ProposalStateNodes      []json.RawMessage `json:"proposal_state_nodes"`
-	ProofCarryData          json.RawMessage   `json:"proof_carry_data"`
+	Witnesses               []json.RawMessage  `json:"witnesses"`
+	Taiko                   json.RawMessage    `json:"taiko"`
+	ProposalAncestorHeaders []json.RawMessage  `json:"proposal_ancestor_headers"`
+	ProposalStateNodes      []json.RawMessage  `json:"proposal_state_nodes"`
+	ParentAnchorProof       *ParentAnchorProof `json:"parent_anchor_proof,omitempty"`
+	ProofCarryData          json.RawMessage    `json:"proof_carry_data"`
+}
+
+type ParentAnchorProof struct {
+	Transaction hexutil.Bytes   `json:"transaction"`
+	ProofNodes  []hexutil.Bytes `json:"proof_nodes"`
 }
 
 type ShastaAggregatePayload struct {
