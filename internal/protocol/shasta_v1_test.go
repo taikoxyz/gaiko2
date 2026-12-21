@@ -26,12 +26,8 @@ func TestShastaV1RoundTripUsesGuestInputPayload(t *testing.T) {
 				Witnesses:               []json.RawMessage{mustRawMessage(t, `{"block":{"number":"0x2a"}}`)},
 				Taiko:                   mustRawMessage(t, `{"proposal_id":"0x1"}`),
 				ProposalAncestorHeaders: []json.RawMessage{mustRawMessage(t, `{"number":"0x29"}`)},
-				// ProposalStateNodes is opaque json.RawMessage at this layer, so this
-				// value only exercises passthrough. On the wire each entry is a bare
-				// hex string (a hex-encoded RLP trie node); the prover interprets that
-				// form later in readParentL2Storage.
-				ProposalStateNodes: []json.RawMessage{mustRawMessage(t, `{"key":"0x01"}`)},
-				ProofCarryData:     mustRawMessage(t, `{"chain_id":167013}`),
+				ProposalStateNodes:      []json.RawMessage{mustRawMessage(t, `"0x01"`)},
+				ProofCarryData:          mustRawMessage(t, `{"chain_id":167013}`),
 			},
 		},
 	}
@@ -79,6 +75,7 @@ func TestShastaV1DecodePreservesGuestInputFields(t *testing.T) {
 				"taiko":{"proposal_id":"0x1","prover_data":{"actual_prover":"0xabc"}},
 				"proposal_ancestor_headers":[{"number":"0x28"},{"number":"0x29"}],
 				"proposal_state_nodes":[{"key":"0x01"},{"key":"0x02"}],
+				"parent_anchor_proof":{"transaction":"0x02ff","proof_nodes":["0x80","0xc0"]},
 				"proof_carry_data":{"chain_id":167013,"transition_input":{"proposal_id":"0x1"}}
 			}
 		}
@@ -104,6 +101,11 @@ func TestShastaV1DecodePreservesGuestInputFields(t *testing.T) {
 	}
 	if len(guestInput.ProposalStateNodes) != 2 {
 		t.Fatalf("unexpected proposal state node count: %d", len(guestInput.ProposalStateNodes))
+	}
+	proof := guestInput.ParentAnchorProof
+	if proof == nil || !bytes.Equal(proof.Transaction, []byte{2, 255}) || len(proof.ProofNodes) != 2 ||
+		!bytes.Equal(proof.ProofNodes[0], []byte{0x80}) || !bytes.Equal(proof.ProofNodes[1], []byte{0xc0}) {
+		t.Fatalf("unexpected parent anchor proof: %+v", proof)
 	}
 	assertRawMessage(t, guestInput.Witnesses[0], `{"block":{"number":"0x2a"}}`)
 	assertRawMessage(t, guestInput.Witnesses[1], `{"block":{"number":"0x2b"}}`)

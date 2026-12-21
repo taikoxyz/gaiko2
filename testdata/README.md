@@ -13,6 +13,14 @@ external Unzen-or-later fixtures described below.
 The historical replay-only v1 fixture was removed. Current v1 proposal requests
 must include `payload.guest_input`.
 
+## Shared parent anchor proof
+
+[`parent_anchor_proof.json`](parent_anchor_proof.json) contains the same proof and
+expected checkpoint as the Raiko test fixture. `TestParentAnchorProofSharedVector`
+reconstructs the transactions root from a signed mainnet `anchorV4` call and
+128 synthetic user transactions. Index 128 shares the first nibble of its RLP
+key with index zero, so the proof for index zero contains three trie nodes.
+
 ## External offline proposal regressions
 
 [zkgas-bench](https://github.com/taikoxyz/zkgas-bench) owns the shared Unzen-or-later
@@ -85,7 +93,7 @@ metadata inheritance and validation, parent advancement, header gas and
 extraData, and candidate assembly. Inbox-shaped proposals must also pass the
 proposal-level anchor check. It compares extracted manifests, per-source block counts,
 derived blocks, header plans and the next parent. Signed anchors, witness execution and
-the CheckpointStore linkage are not compared.
+parent anchor proofs are outside the scope of these derivation vectors.
 
 The corpus records transaction order before execution and contains signed, non-blob transfers.
 The adapter checks the manifest bytes and requires candidate assembly to retain exactly the

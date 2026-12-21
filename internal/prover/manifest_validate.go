@@ -34,7 +34,6 @@ const (
 	shastaUnzenDerivationSourceLimit = 768
 	shastaMaxManifestOffset          = shastaBytesPerBlob - 64
 	shastaTaikoL2AddressSuffix       = "10001"
-	shastaCheckpointStoreSuffix      = "5"
 	// shastaGoldenTouchPrivateKey is the canonical, publicly-known GoldenTouch
 	// key. It is used only to re-derive and verify L2 anchor transaction
 	// signatures, and is intentionally kept separate from the native
@@ -42,8 +41,6 @@ const (
 	// key. Its address is shastaGoldenTouchAccount.
 	shastaGoldenTouchPrivateKey = "92954368afd3caa1f3ce3ead0069c1af414054aefe1ef9aeacc1bf426222ce38"
 )
-
-const shastaSignalServiceCheckpointsSlot uint64 = 254
 
 const anchorV4CalldataLength = 4 + 96
 
@@ -176,10 +173,7 @@ func ValidateGuestInputManifestBindingWithContext(ctx context.Context, view *Gue
 		canonicalParent = block.Header()
 	}
 
-	if err := validateAnchorL1Linkage(view, proposal, checkpoints, sourceSpans, lastAnchor); err != nil {
-		return err
-	}
-	return nil
+	return validateAnchorL1Linkage(view, proposal, checkpoints, sourceSpans, parent)
 }
 
 type derivedManifestSources struct {
@@ -644,7 +638,7 @@ func validateSourceAwareManifestAnchors(
 	if end != len(anchorBlockNumbers) {
 		return fmt.Errorf("source spans cover %d blocks but anchor block numbers have %d", end, len(anchorBlockNumbers))
 	}
-	// The all-stay out-of-range case is bound later against the parent L2 CheckpointStore.
+	// A stalled proposal must still match the parent anchor transaction.
 	if shouldBypassStalledAnchorLinkage(anchorBlockNumbers, lastAnchorBlockNumber, originBlockNumber, chainID) {
 		return nil
 	}
@@ -1182,20 +1176,12 @@ func fieldToModNScalar(v *secp256k1.FieldVal) (secp256k1.ModNScalar, uint32) {
 }
 
 func shastaTaikoL2Address(chainID uint64) (common.Address, error) {
-	return shastaPredeployAddress(chainID, shastaTaikoL2AddressSuffix, "TaikoL2")
-}
-
-func shastaCheckpointStoreAddress(chainID uint64) (common.Address, error) {
-	return shastaPredeployAddress(chainID, shastaCheckpointStoreSuffix, "CheckpointStore")
-}
-
-func shastaPredeployAddress(chainID uint64, suffix string, name string) (common.Address, error) {
 	prefix := strings.TrimPrefix(fmt.Sprintf("%d", chainID), "0")
-	padding := common.AddressLength*2 - len(prefix) - len(suffix)
+	padding := common.AddressLength*2 - len(prefix) - len(shastaTaikoL2AddressSuffix)
 	if padding < 0 {
-		return common.Address{}, fmt.Errorf("chain_id %d is too long to derive %s address", chainID, name)
+		return common.Address{}, fmt.Errorf("chain_id %d is too long to derive TaikoL2 address", chainID)
 	}
-	return common.HexToAddress("0x" + prefix + strings.Repeat("0", padding) + suffix), nil
+	return common.HexToAddress("0x" + prefix + strings.Repeat("0", padding) + shastaTaikoL2AddressSuffix), nil
 }
 
 type anchorV4CheckpointView struct {
@@ -1255,68 +1241,6 @@ func shastaManifestParentDifficulty(parentHeader *types.Header) common.Hash {
 		return common.Hash{}
 	}
 	return common.BigToHash(parentHeader.Difficulty)
-}
-
-func shastaCheckpointStorageSlots(blockNumber uint64) (common.Hash, common.Hash) {
-	var buf [64]byte
-	new(big.Int).SetUint64(blockNumber).FillBytes(buf[0:32])
-	new(big.Int).SetUint64(shastaSignalServiceCheckpointsSlot).FillBytes(buf[32:64])
-	blockHashSlot := crypto.Keccak256Hash(buf[:])
-	stateRootSlot := common.BigToHash(new(big.Int).Add(blockHashSlot.Big(), big.NewInt(1)))
-	return blockHashSlot, stateRootSlot
-}
-
-func verifiedParentShastaCheckpoint(view *GuestInputView, blockNumber uint64) (anchorV4CheckpointView, error) {
-	store, err := verifiedCheckpointStore(view)
-	if err != nil {
-		return anchorV4CheckpointView{}, err
-	}
-	blockHashSlot, stateRootSlot := shastaCheckpointStorageSlots(blockNumber)
-	blockHash, err := readParentL2Storage(view, store, blockHashSlot)
-	if err != nil {
-		return anchorV4CheckpointView{}, fmt.Errorf("read parent CheckpointStore blockHash: %w", err)
-	}
-	stateRoot, err := readParentL2Storage(view, store, stateRootSlot)
-	if err != nil {
-		return anchorV4CheckpointView{}, fmt.Errorf("read parent CheckpointStore stateRoot: %w", err)
-	}
-	if blockHash == (common.Hash{}) {
-		return anchorV4CheckpointView{}, fmt.Errorf("parent CheckpointStore blockHash is zero")
-	}
-	if stateRoot == (common.Hash{}) {
-		return anchorV4CheckpointView{}, fmt.Errorf("parent CheckpointStore stateRoot is zero")
-	}
-	return anchorV4CheckpointView{blockNumber: blockNumber, blockHash: blockHash, stateRoot: stateRoot}, nil
-}
-
-func verifiedCheckpointStore(view *GuestInputView) (common.Address, error) {
-	expected, err := shastaCheckpointStoreAddress(view.GuestInputChainID)
-	if err != nil {
-		return common.Address{}, err
-	}
-	got, err := decodeWitnessCheckpointStore(view)
-	if err != nil {
-		return common.Address{}, err
-	}
-	if got != expected {
-		return common.Address{}, fmt.Errorf(
-			"checkpoint_store_contract mismatch: expected %s got %s",
-			expected.Hex(),
-			got.Hex(),
-		)
-	}
-	return expected, nil
-}
-
-func decodeWitnessCheckpointStore(view *GuestInputView) (common.Address, error) {
-	if len(view.Witnesses) == 0 {
-		return common.Address{}, fmt.Errorf("guest input must include at least one witness")
-	}
-	fields, err := decodeJSONObject(view.Witnesses[0].ChainSpecRaw)
-	if err != nil {
-		return common.Address{}, fmt.Errorf("unmarshal witness.chain_spec: %w", err)
-	}
-	return requireAddress(fields, "checkpoint_store_contract", "checkpointStoreContract")
 }
 
 func decodeGuestInputL1Headers(raw json.RawMessage) (*types.Header, []*types.Header, error) {
@@ -1386,7 +1310,7 @@ func validateAnchorL1Linkage(
 	proposal shastaProposalView,
 	checkpoints []anchorV4CheckpointView,
 	sourceSpans []manifestAnchorSourceSpan,
-	lastAnchor uint64,
+	parent shastaManifestParentContext,
 ) error {
 	l1Header, ancestors, err := decodeGuestInputL1Headers(view.TaikoRaw)
 	if err != nil {
@@ -1403,33 +1327,16 @@ func validateAnchorL1Linkage(
 	for i, cp := range checkpoints {
 		anchorNumbers[i] = cp.blockNumber
 	}
-	if shouldBypassStalledAnchorLinkage(anchorNumbers, lastAnchor, proposal.OriginBlockNumber, view.GuestInputChainID) {
-		parentCheckpoint, err := verifiedParentShastaCheckpoint(view, lastAnchor)
-		if err != nil {
-			return err
-		}
-		for _, cp := range checkpoints {
-			if cp != parentCheckpoint {
-				return fmt.Errorf("anchor checkpoint (%d) does not match parent checkpoint (%d)",
-					cp.blockNumber, parentCheckpoint.blockNumber)
-			}
-		}
-		return nil
+	if shouldBypassStalledAnchorLinkage(anchorNumbers, parent.AnchorBlockNumber, proposal.OriginBlockNumber, view.GuestInputChainID) {
+		return validateInheritedCheckpoints(parent, view.Raw.ParentAnchorProof, checkpoints)
 	}
 	startIndex := manifestForcedInclusionPrefixCount(sourceSpans)
 	if startIndex > len(checkpoints) {
 		return fmt.Errorf("forced-inclusion prefix exceeds checkpoint count")
 	}
 	if startIndex > 0 {
-		parentCheckpoint, err := verifiedParentShastaCheckpoint(view, lastAnchor)
-		if err != nil {
+		if err := validateInheritedCheckpoints(parent, view.Raw.ParentAnchorProof, checkpoints[:startIndex]); err != nil {
 			return err
-		}
-		for _, cp := range checkpoints[:startIndex] {
-			if cp != parentCheckpoint {
-				return fmt.Errorf("forced-inclusion anchor checkpoint (%d) does not match parent checkpoint (%d)",
-					cp.blockNumber, parentCheckpoint.blockNumber)
-			}
 		}
 	}
 	headerCheckpoints := checkpoints[startIndex:]

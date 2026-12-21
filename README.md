@@ -17,6 +17,13 @@ unchanged as stable interfaces.
 - For proposal requests, `gaiko2` validates `GuestInput` carry data, raw blob hashes,
   proposal source manifests, canonical transaction lists, and block metadata before
   replaying the witness blocks.
+- A forced-inclusion prefix or stalled anchor requires
+  [`payload.guest_input.parent_anchor_proof`](testdata/parent_anchor_proof.json).
+  Supply the parent block's first EIP-2718 transaction as `transaction` and
+  its RLP trie nodes in root-to-leaf order as `proof_nodes`. Encode each value
+  as a `0x`-prefixed hex string. Gaiko checks the proof against the parent
+  header's `transactionsRoot` and matches each inherited checkpoint to the
+  parent's `anchorV4` calldata. Other proposals can omit the field or use `null`.
 - `gaiko2` validates replay continuity against `proof_carry_data`.
 - proof output now supports two signer modes behind one envelope:
   - `native`: sign the final input hash with a fixed, published native mock
@@ -53,6 +60,7 @@ The GuestInput soundness checks are covered by:
 - [internal/prover/guestinput_carry_test.go](internal/prover/guestinput_carry_test.go)
 - [internal/prover/blob_validate_test.go](internal/prover/blob_validate_test.go)
 - [internal/prover/manifest_validate_test.go](internal/prover/manifest_validate_test.go)
+- [internal/prover/parent_anchor_test.go](internal/prover/parent_anchor_test.go)
 - [internal/prover/validate_test.go](internal/prover/validate_test.go)
 
 ## Server
